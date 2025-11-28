@@ -239,7 +239,7 @@ function updateSpreadsheet(
     const accountName = accountData.find(row => row[0] == accountId)?.[5] || accountId;
     
     const subjectSheet = ss.getSheetByName('subject');
-    const subjectData = subjectSheet.getRange(2, 1, subjectSheet.getLastRow() - 1, 2).getValues();
+    const subjectData = subjectSheet.getRange(2, 1, subjectSheet.getLastRow() - 1, 4).getValues();
     const subjectNames = subjectIds.map(id => 
       subjectData.find(row => row[0] == id)?.[1] || id
     );
@@ -362,9 +362,10 @@ function updateSpreadsheet(
       const curriculumSubject = curriculumSubjectData.find(row => row[0] == program.curriculum_subject_id);
       const subjectId = curriculumSubject ? curriculumSubject[2] : null;
       const subjectName = subjectId ? (subjectData.find(row => row[0] == subjectId)?.[1] || '') : '';
+      const subjectAccountabilityPosibleNames = subjectId ? (subjectData.find(row => row[0] == subjectId)?.[3] || '') : '';
       
       // Get accountability information for this program
-      const accountabilityData = getAccountabilityInformationUpdate(students, subjectName, accountabilityApi, accountabilityToken);
+      const accountabilityData = getAccountabilityInformationUpdate(students, subjectAccountabilityPosibleNames, accountabilityApi, accountabilityToken);
       
       // Add accountability to each student
       const studentsWithAccountability = students.map(student => {
@@ -503,7 +504,7 @@ function updateSpreadsheet(
         'Effective Time %', 'Effective Time (hrs)', 'Lost Time (hrs)', 
         'Present Time (hrs)', 'Total Time (hrs)', 'Attendance', 'Total Mastered Standards', 
         'Welcome Form', 'Strenghtsfinder Test', 
-        'Previous Grades', 'Current Grade', 'Completion %', 'Progress',
+        'Accountability TEKS Needed', 'StrengthFinder TEKS Needed', 'Completion %', 'Progress',
         'Hours Needed', 'Hours Remaining',
         "Today's Class P1", "Today's Class P2"
       ];
@@ -511,8 +512,8 @@ function updateSpreadsheet(
       // Set static column widths
       const columnWidths = {
         2: 190, 3: 135, 4: 120, 5: 210, 6: 135, 7: 135, 8: 120, 9: 120, 10: 120,
-        11: 120, 12: 120, 13: 120, 14: 120, 15: 120, 16: 145, 17: 145, 18: 120,
-        19: 120, 20: 120, 21: 120, 22: 120, 23: 120, 24: 120, 25: 120
+        11: 120, 12: 120, 13: 120, 14: 120, 15: 120, 16: 145, 17: 145, 18: 131,
+        19: 131, 20: 131, 21: 131, 22: 120, 23: 120, 24: 120, 25: 120
       };
       
       // Apply column widths
@@ -554,7 +555,7 @@ function updateSpreadsheet(
       // "TEKS Needed" title and subcolumns
       const teksNeededTitleRange = sheet.getRange(titleRow, 18, 1, 4);
       teksNeededTitleRange.merge();
-      teksNeededTitleRange.setValue('TEKS Needed');
+      teksNeededTitleRange.setValue('ILP Progress');
       teksNeededTitleRange.setFontFamily('Poppins');
       teksNeededTitleRange.setFontSize(12);
       teksNeededTitleRange.setFontWeight('bold');
@@ -565,7 +566,7 @@ function updateSpreadsheet(
       teksNeededTitleRange.setBorder(true, true, true, true, true, true);
       
       // Headers individuales en headerRow
-      const teksHeaders = ['Previous Grades', 'Current Grade', 'Completion %', 'Progress'];
+      const teksHeaders = ['Accountability TEKS Needed', 'StrengthFinder TEKS Needed', 'Completion %', 'Progress'];
       for (let i = 0; i < 4; i++) {
         const headerCell = sheet.getRange(headerRow, 18 + i);
         headerCell.setValue(teksHeaders[i]);
@@ -738,14 +739,14 @@ function updateSpreadsheet(
         }
         
         // Calculate completion_percent
-        const totalCodes = blockedCodes + masteredCode;
-        const completionPercent = totalCodes > 0 ? teksNeeded / totalCodes : 0;
+        const strenghtsfinder_teks_needed = student.lessons?.length || 0;
+        const completionPercent = masteredCode > 0 ? masteredCode / strenghtsfinder_teks_needed  : 0;
         
         // Calculate previous_grades
         const previousGrades = teksNeeded - currentGrade;
         
         // Calculate current_grade_codes_plus2
-        const currentGradeCodesPlus2 = currentGrade + 2;
+        const currentGradeCodesPlus2 = teksNeeded + 2;
         
         // Calculate hours_remaining
         const totalTime = parseFloat(student.total_time || 0);
@@ -818,8 +819,8 @@ function updateSpreadsheet(
           student.total_mastered || 0,
           student.welcome_form ? 'Yes' : 'No',
           student.strenghtsfinder_test ? 'Yes' : 'No',
-          previousGrades,
-          currentGrade,
+          teksNeeded,
+          strenghtsfinder_teks_needed,
           completionPercent,
           '',
           parseFloat(hoursNeeded.toFixed(2)),
@@ -1060,24 +1061,7 @@ function updateSpreadsheet(
                 lessonCell.setFontColor('#000000');
                 break;
             }
-            
-            // Add link if it has valid material_link
-            if (lessonSummary && lessonSummary.material_link && lessonSummary.material_link.trim() !== '') {
-              try {
-                lessonCell.setFormula('=HYPERLINK("' + lessonSummary.material_link.trim() + '","' + statusStr + '")');
-              } catch (e) {
-                Logger.log('Error setting link for lesson ' + lessonSummary.code + ': ' + e);
-              }
-            }
-            
-            // Add note (tooltip) if it has description
-            if (lessonSummary && lessonSummary.description && lessonSummary.description.trim() !== '') {
-              try {
-                lessonCell.setNote(lessonSummary.description.trim());
-              } catch (e) {
-                Logger.log('Error setting note for lesson ' + lessonSummary.code + ': ' + e);
-              }
-            }
+
           });
         }
         
@@ -1131,7 +1115,7 @@ function loadEvaluationsIndexUpdate(rubricsId, programIds, studentIds) {
     }
     
     const rubricsSS = SpreadsheetApp.openById(rubricsId);
-    const summarySheet = rubricsSS.getSheetByName('Summary');
+    const summarySheet = rubricsSS.getSheetByName('Data of Rubrics');
     
     Logger.log('Reading Summary data...');
     const summaryData = summarySheet.getRange(2, 1, summarySheet.getLastRow() - 1, 20).getValues();
@@ -1341,7 +1325,7 @@ function getTutorsFromIndexUpdate(tutorsIndex, programId, studentId) {
   }
 }
 
-function getAccountabilityInformationUpdate(students, subjectName, api, token) {
+function getAccountabilityInformationUpdate(students, subjectAccountabilityPosibleNames, api, token) {
   try {
     Logger.log('=== Obteniendo accountability information ===');
     
@@ -1360,11 +1344,11 @@ function getAccountabilityInformationUpdate(students, subjectName, api, token) {
     }
     
     Logger.log('Local IDs to query: ' + localIds.length);
-    Logger.log('Subject: ' + subjectName);
+    Logger.log('Subject Accountability Posible Names: ' + subjectAccountabilityPosibleNames);
     
     const payload = {
       localIds: localIds,
-      subject: subjectName.toLowerCase()
+      subjectPosibleNames: subjectAccountabilityPosibleNames
     };
     
     const options = {
